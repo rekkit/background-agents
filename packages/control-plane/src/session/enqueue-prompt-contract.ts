@@ -1,4 +1,8 @@
-import { messageSourceSchema, sessionAttachmentReferencesSchema } from "@open-inspect/shared";
+import {
+  messageSourceSchema,
+  sessionAttachmentReferencesSchema,
+  sessionMessageOriginSchema,
+} from "@open-inspect/shared";
 import { z } from "zod";
 
 export const enqueuePromptRequestSchema = z.object({
@@ -10,6 +14,7 @@ export const enqueuePromptRequestSchema = z.object({
   reasoningEffort: z.string().optional(),
   attachments: sessionAttachmentReferencesSchema.optional(),
   callbackContext: z.record(z.string(), z.unknown()).optional(),
+  originContext: sessionMessageOriginSchema.optional(),
   // Trusted SCM enrichment resolved by the router at prompt time.
   scmEnrichment: z
     .object({
