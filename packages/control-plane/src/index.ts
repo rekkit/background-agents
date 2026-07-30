@@ -7,6 +7,8 @@
 import { handleRequest } from "./router";
 import { createLogger } from "./logger";
 import type { Env } from "./types";
+import type { GitHubAutofixEnvelope } from "@open-inspect/shared";
+import { handleAutofixQueue } from "./autofix/handler";
 
 const logger = createLogger("worker");
 
@@ -46,6 +48,11 @@ export default {
     const stub = env.SCHEDULER.get(doId);
 
     await stub.fetch("http://internal/internal/tick", { method: "POST" });
+  },
+
+  async queue(batch: MessageBatch<GitHubAutofixEnvelope>, env: Env): Promise<void> {
+    // eslint-disable-next-line no-restricted-syntax -- worker composition root: inject D1 once
+    await handleAutofixQueue(batch, env, env.DB);
   },
 };
 
