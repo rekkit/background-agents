@@ -1,11 +1,14 @@
 import { generateId } from "../auth/crypto";
 import type { SessionIndexStore } from "../db/session-index";
 import type { Logger } from "../logger";
-import type { SessionAttachmentReference, ResolvedSessionAttachment } from "@open-inspect/shared";
+import type {
+  GitHubAutofixSessionCommand,
+  GitHubAutofixSessionResponse,
+  SessionAttachmentReference,
+  ResolvedSessionAttachment,
+} from "@open-inspect/shared";
 import {
   DEFAULT_MODEL,
-  type GitHubAutofixSessionCommand,
-  type GitHubAutofixSessionResponse,
   getDefaultReasoningEffort,
   getValidModelOrDefault,
   isValidModel,
