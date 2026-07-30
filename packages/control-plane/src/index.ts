@@ -9,6 +9,7 @@ import { createLogger } from "./logger";
 import type { Env } from "./types";
 import type { GitHubAutofixEnvelope } from "@open-inspect/shared";
 import { handleAutofixQueue } from "./autofix/handler";
+import { checkAutofixQueueHealth } from "./autofix/queue-health";
 
 const logger = createLogger("worker");
 
@@ -37,6 +38,8 @@ export default {
    * Cron trigger handler — wakes the SchedulerDO to process overdue automations.
    */
   async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    await checkAutofixQueueHealth(env, logger);
+
     if (!env.SCHEDULER) {
       logger.debug("SCHEDULER binding not configured, skipping scheduled tick");
       return;
