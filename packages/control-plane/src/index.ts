@@ -37,8 +37,8 @@ export default {
   /**
    * Cron trigger handler — wakes the SchedulerDO to process overdue automations.
    */
-  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
-    await checkAutofixQueueHealth(env, logger);
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(checkAutofixQueueHealth(env, logger));
 
     if (!env.SCHEDULER) {
       logger.debug("SCHEDULER binding not configured, skipping scheduled tick");
