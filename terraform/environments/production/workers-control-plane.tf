@@ -45,6 +45,15 @@ module "control_plane_worker" {
     }
   ]
 
+  # Reconciliation can safely re-deliver a confirmed late App review. The
+  # consumer remains the same control-plane worker and admission is idempotent.
+  queue_bindings = var.enable_github_bot ? [
+    {
+      binding_name = "AUTOFIX_QUEUE"
+      queue_name   = cloudflare_queue.github_autofix[0].queue_name
+    }
+  ] : []
+
   service_bindings = concat(
     var.enable_slack_bot ? [
       {
