@@ -14,7 +14,7 @@ vi.mock("@/lib/control-plane", () => ({
 
 import { getServerSession } from "next-auth";
 import { controlPlaneFetch } from "@/lib/control-plane";
-import { GET } from "./route";
+import { DELETE, GET } from "./route";
 
 describe("session media API route", () => {
   beforeEach(() => {
@@ -184,5 +184,65 @@ describe("session media API route", () => {
 
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({ error: "Failed to fetch media" });
+  });
+
+  it("deletes media as the authenticated user", async () => {
+    vi.mocked(getServerSession).mockResolvedValue({
+      user: { id: "user-1" },
+    } as never);
+    vi.mocked(controlPlaneFetch).mockResolvedValue(
+      Response.json({ status: "deleted", artifactId: "artifact-1" })
+    );
+
+    const response = await DELETE(
+      new Request("http://localhost/api/sessions/session-1/media/artifact-1", {
+        method: "DELETE",
+      }),
+      {
+        params: Promise.resolve({ id: "session-1", artifactId: "artifact-1" }),
+      }
+    );
+
+    expect(controlPlaneFetch).toHaveBeenCalledWith("/sessions/session-1/media/artifact-1", {
+      method: "DELETE",
+      body: JSON.stringify({ userId: "user-1" }),
+    });
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "deleted",
+      artifactId: "artifact-1",
+    });
+  });
+
+  it("rejects media deletion without an authenticated user", async () => {
+    vi.mocked(getServerSession).mockResolvedValue(null);
+
+    const response = await DELETE(
+      new Request("http://localhost/api/sessions/session-1/media/artifact-1", {
+        method: "DELETE",
+      }),
+      {
+        params: Promise.resolve({ id: "session-1", artifactId: "artifact-1" }),
+      }
+    );
+
+    expect(response.status).toBe(401);
+    expect(controlPlaneFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid artifact IDs before deleting", async () => {
+    vi.mocked(getServerSession).mockResolvedValue({
+      user: { id: "user-1" },
+    } as never);
+
+    const response = await DELETE(
+      new Request("http://localhost/api/sessions/session-1/media/bad", { method: "DELETE" }),
+      {
+        params: Promise.resolve({ id: "session-1", artifactId: "../../admin" }),
+      }
+    );
+
+    expect(response.status).toBe(400);
+    expect(controlPlaneFetch).not.toHaveBeenCalled();
   });
 });

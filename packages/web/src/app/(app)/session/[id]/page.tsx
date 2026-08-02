@@ -135,6 +135,12 @@ function SessionPageContent() {
     [mediaArtifacts, selectedMediaArtifactId]
   );
 
+  useEffect(() => {
+    if (selectedMediaArtifactId && !selectedMediaArtifact) {
+      setSelectedMediaArtifactId(null);
+    }
+  }, [selectedMediaArtifact, selectedMediaArtifactId]);
+
   const showTimelineSkeleton = events.length === 0 && (connecting || replaying);
 
   return (

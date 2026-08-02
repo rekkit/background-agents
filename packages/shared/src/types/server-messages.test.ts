@@ -31,6 +31,18 @@ describe("artifact_updated server message", () => {
   });
 });
 
+describe("artifact_deleted server message", () => {
+  it("carries the deleted artifact id", () => {
+    expect(
+      serverMessageSchema.parse({ type: "artifact_deleted", artifactId: "artifact-1" })
+    ).toEqual({ type: "artifact_deleted", artifactId: "artifact-1" });
+  });
+
+  it("rejects a missing artifact id", () => {
+    expect(serverMessageSchema.safeParse({ type: "artifact_deleted" }).success).toBe(false);
+  });
+});
+
 describe("Session.pullRequestSummary contract", () => {
   it("is optional on the session list contract and counts by display status", () => {
     expectTypeOf<Session["pullRequestSummary"]>().toEqualTypeOf<PullRequestSummary | undefined>();

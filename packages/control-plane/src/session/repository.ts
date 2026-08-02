@@ -1001,6 +1001,14 @@ export class SessionRepository {
     return rows[0] ?? null;
   }
 
+  deleteArtifact(artifactId: string): void {
+    this.sql.exec(
+      `DELETE FROM events WHERE type = 'artifact' AND json_extract(data, '$.artifactId') = ?`,
+      artifactId
+    );
+    this.sql.exec(`DELETE FROM artifacts WHERE id = ?`, artifactId);
+  }
+
   // === WS CLIENT MAPPING ===
 
   upsertWsClientMapping(data: WsClientMappingData): void {

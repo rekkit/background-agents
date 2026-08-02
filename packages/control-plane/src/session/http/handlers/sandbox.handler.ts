@@ -10,7 +10,7 @@ import { isDeadSandboxStatus } from "../../../sandbox/lifecycle/decisions";
 import type { OpenAITokenRefreshResult } from "../../openai-token-refresh-service";
 import type { ScmCredentialsResult } from "../../scm-credentials-service";
 import type { SessionRepository } from "../../repository";
-import type { SandboxRow, SessionRow } from "../../types";
+import type { ParticipantRow, SandboxRow, SessionRow } from "../../types";
 import { assertArtifactType } from "../../artifacts";
 import { parseTunnelUrls } from "../../tunnel-urls";
 
@@ -25,12 +25,21 @@ interface AddParticipantRequest {
 export interface SandboxHandlerDeps {
   repository: Pick<
     SessionRepository,
-    "createParticipant" | "createArtifact" | "createEvent" | "getProcessingMessage"
+    | "createParticipant"
+    | "createArtifact"
+    | "createEvent"
+    | "getArtifactById"
+    | "getProcessingMessage"
   >;
   processSandboxEvent: (event: SandboxEvent) => Promise<void>;
   getSandbox: () => SandboxRow | null;
   isValidSandboxToken: (token: string | null, sandbox: SandboxRow | null) => Promise<boolean>;
   getSession: () => SessionRow | null;
+  getParticipantByUserId: (userId: string) => ParticipantRow | null;
+  getPublicSessionId: (session: SessionRow) => string;
+  deleteArtifact: (artifactId: string) => void;
+  deleteMediaObject: (objectKey: string) => Promise<void>;
+  waitUntil: (promise: Promise<void>) => void;
   refreshOpenAIToken: (session: SessionRow) => Promise<OpenAITokenRefreshResult>;
   isOpenAISecretsConfigured: () => boolean;
   getScmCredentials: () => Promise<ScmCredentialsResult>;
@@ -43,6 +52,7 @@ export interface SandboxHandlerDeps {
 export interface SandboxHandler {
   sandboxEvent: (request: Request) => Promise<Response>;
   createMediaArtifact: (request: Request) => Promise<Response>;
+  deleteMediaArtifact: (request: Request) => Promise<Response>;
   addParticipant: (request: Request) => Promise<Response>;
   verifySandboxToken: (request: Request) => Promise<Response>;
   openaiTokenRefresh: () => Promise<Response>;
@@ -142,6 +152,70 @@ export function createSandboxHandler(deps: SandboxHandlerDeps): SandboxHandler {
       deps.broadcast({ type: "sandbox_event", event });
 
       return Response.json({ status: "ok", artifactId: artifact.id });
+    },
+
+    async deleteMediaArtifact(request: Request): Promise<Response> {
+      let raw: unknown;
+      try {
+        raw = await request.json();
+      } catch {
+        return Response.json({ error: "Invalid request body" }, { status: 400 });
+      }
+
+      if (
+        !raw ||
+        typeof raw !== "object" ||
+        !("userId" in raw) ||
+        typeof raw.userId !== "string" ||
+        !raw.userId ||
+        !("artifactId" in raw) ||
+        typeof raw.artifactId !== "string" ||
+        !/^[A-Za-z0-9-]+$/.test(raw.artifactId)
+      ) {
+        return Response.json(
+          { error: "userId and a valid artifactId are required" },
+          { status: 400 }
+        );
+      }
+
+      if (!deps.getParticipantByUserId(raw.userId)) {
+        return Response.json({ error: "User is not a participant" }, { status: 403 });
+      }
+
+      const session = deps.getSession();
+      if (!session) {
+        return Response.json({ error: "No session" }, { status: 404 });
+      }
+
+      const artifact = deps.repository.getArtifactById(raw.artifactId);
+      if (!artifact || (artifact.type !== "screenshot" && artifact.type !== "video")) {
+        return Response.json({ error: "Media artifact not found" }, { status: 404 });
+      }
+
+      const expectedObjectPrefix = `sessions/${deps.getPublicSessionId(session)}/media/${artifact.id}.`;
+      const objectKey = artifact.url?.startsWith(expectedObjectPrefix) ? artifact.url : null;
+
+      deps.deleteArtifact(artifact.id);
+      deps.broadcast({ type: "artifact_deleted", artifactId: artifact.id });
+
+      if (objectKey) {
+        deps.waitUntil(
+          deps.deleteMediaObject(objectKey).catch((error) => {
+            deps.getLog().error("media.delete.object_cleanup_failed", {
+              artifact_id: artifact.id,
+              object_key: objectKey,
+              error: error instanceof Error ? error : String(error),
+            });
+          })
+        );
+      } else {
+        deps.getLog().warn("media.delete.invalid_object_key", {
+          artifact_id: artifact.id,
+          object_key: artifact.url,
+        });
+      }
+
+      return Response.json({ status: "deleted", artifactId: artifact.id });
     },
 
     async addParticipant(request: Request): Promise<Response> {

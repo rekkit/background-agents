@@ -243,6 +243,15 @@ function reduceServerMessage(
         artifacts: upsertArtifact(state.artifacts, toUiArtifact(message.artifact)),
       };
 
+    case "artifact_deleted":
+      return {
+        ...state,
+        artifacts: state.artifacts.filter((artifact) => artifact.id !== message.artifactId),
+        events: state.events.filter(
+          (event) => event.type !== "artifact" || event.artifactId !== message.artifactId
+        ),
+      };
+
     case "session_branch":
       // Branch updates apply only to the active session detail view.
       return updateSessionState(state, (prev) =>

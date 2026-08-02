@@ -2,7 +2,7 @@
 /// <reference types="@testing-library/jest-dom" />
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import * as matchers from "@testing-library/jest-dom/matchers";
 
 import { MediaLightbox } from "./media-lightbox";
@@ -81,6 +81,53 @@ describe("ScreenshotArtifactCard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Menu interaction" }));
     expect(onOpen).toHaveBeenCalledWith("artifact-video-1");
+  });
+
+  it("offers deletion from a three-dot menu and confirms it", async () => {
+    const onDelete = vi.fn().mockResolvedValue(true);
+    render(
+      <ScreenshotArtifactCard
+        sessionId="session-1"
+        artifactId="artifact-1"
+        metadata={{ caption: "Disposable screenshot" }}
+        onOpen={vi.fn()}
+        onDelete={onDelete}
+      />
+    );
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Actions for Disposable screenshot" }),
+      { button: 0, ctrlKey: false }
+    );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("artifact-1"));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the confirmation open when deletion fails", async () => {
+    const onDelete = vi.fn().mockResolvedValue(false);
+    render(
+      <ScreenshotArtifactCard
+        sessionId="session-1"
+        artifactId="artifact-1"
+        metadata={{ caption: "Retained screenshot" }}
+        onOpen={vi.fn()}
+        onDelete={onDelete}
+      />
+    );
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Retained screenshot" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(onDelete).toHaveBeenCalledWith("artifact-1"));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 });
 
@@ -193,7 +240,12 @@ describe("MediaSection", () => {
   it("renders nothing when there are no media artifacts", () => {
     const onOpenMedia = vi.fn();
     const { container } = render(
-      <MediaSection sessionId="session-1" mediaArtifacts={[]} onOpenMedia={onOpenMedia} />
+      <MediaSection
+        sessionId="session-1"
+        mediaArtifacts={[]}
+        onOpenMedia={onOpenMedia}
+        onDeleteMedia={vi.fn()}
+      />
     );
 
     expect(container.firstChild).toBeNull();
@@ -231,6 +283,7 @@ describe("MediaSection", () => {
           },
         ]}
         onOpenMedia={onOpenMedia}
+        onDeleteMedia={vi.fn()}
       />
     );
 

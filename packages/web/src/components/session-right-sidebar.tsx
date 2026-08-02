@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { toast } from "sonner";
 import {
   CollapsibleSection,
   ParticipantsSection,
@@ -42,6 +43,7 @@ export function SessionRightSidebarContent({
   onToggleTerminal,
   onOpenMedia,
 }: SessionRightSidebarContentProps) {
+  const [deletedMediaArtifactIds, setDeletedMediaArtifactIds] = useState<Set<string>>(new Set());
   const tasks = useMemo(() => extractLatestTasks(events), [events]);
   const filesChanged = useMemo(() => extractChangedFiles(events), [events]);
   const warnings = useMemo(
@@ -53,12 +55,36 @@ export function SessionRightSidebarContent({
   );
   const mediaArtifacts = useMemo(
     () =>
-      artifacts.filter((artifact) => artifact.type === "screenshot" || artifact.type === "video"),
-    [artifacts]
+      artifacts.filter(
+        (artifact) =>
+          (artifact.type === "screenshot" || artifact.type === "video") &&
+          !deletedMediaArtifactIds.has(artifact.id)
+      ),
+    [artifacts, deletedMediaArtifactIds]
   );
   const terminalUrl = useMemo(
     () => buildAuthenticatedUrl(sessionState?.ttydUrl, sessionState?.ttydToken),
     [sessionState?.ttydUrl, sessionState?.ttydToken]
+  );
+  const deleteMediaArtifact = useCallback(
+    async (artifactId: string) => {
+      try {
+        const response = await fetch(`/api/sessions/${sessionId}/media/${artifactId}`, {
+          method: "DELETE",
+        });
+        if (!response.ok) {
+          toast.error("Failed to delete media");
+          return false;
+        }
+        setDeletedMediaArtifactIds((current) => new Set(current).add(artifactId));
+        toast.success("Media deleted");
+        return true;
+      } catch {
+        toast.error("Failed to delete media");
+        return false;
+      }
+    },
+    [sessionId]
   );
 
   if (!sessionState) {
@@ -174,6 +200,7 @@ export function SessionRightSidebarContent({
             sessionId={sessionId}
             mediaArtifacts={mediaArtifacts}
             onOpenMedia={onOpenMedia}
+            onDeleteMedia={deleteMediaArtifact}
           />
         </CollapsibleSection>
       )}

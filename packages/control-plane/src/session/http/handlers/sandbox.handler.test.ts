@@ -8,12 +8,19 @@ function createHandler() {
     createParticipant: vi.fn(),
     createArtifact: vi.fn(),
     createEvent: vi.fn(),
+    getArtifactById: vi.fn(),
     getProcessingMessage: vi.fn(),
   };
   const processSandboxEvent = vi.fn();
   const getSandbox = vi.fn<() => SandboxRow | null>();
   const isValidSandboxToken = vi.fn();
   const getSession = vi.fn<() => SessionRow | null>();
+  const getParticipantByUserId = vi.fn();
+  const getPublicSessionId = vi.fn(() => "session-1");
+  const deleteArtifact = vi.fn();
+  const deleteMediaObject = vi.fn(() => Promise.resolve());
+  const scheduledPromises: Promise<void>[] = [];
+  const waitUntil = vi.fn((promise: Promise<void>) => scheduledPromises.push(promise));
   const refreshOpenAIToken = vi.fn();
   const isOpenAISecretsConfigured = vi.fn();
   const getScmCredentials = vi.fn();
@@ -35,6 +42,11 @@ function createHandler() {
     getSandbox,
     isValidSandboxToken,
     getSession,
+    getParticipantByUserId,
+    getPublicSessionId,
+    deleteArtifact,
+    deleteMediaObject,
+    waitUntil,
     refreshOpenAIToken,
     isOpenAISecretsConfigured,
     getScmCredentials,
@@ -51,6 +63,12 @@ function createHandler() {
     getSandbox,
     isValidSandboxToken,
     getSession,
+    getParticipantByUserId,
+    getPublicSessionId,
+    deleteArtifact,
+    deleteMediaObject,
+    scheduledPromises,
+    waitUntil,
     refreshOpenAIToken,
     isOpenAISecretsConfigured,
     getScmCredentials,
@@ -239,6 +257,197 @@ describe("createSandboxHandler", () => {
     expect(repository.createArtifact).not.toHaveBeenCalled();
     expect(repository.createEvent).not.toHaveBeenCalled();
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it("deletes media metadata, its timeline event, and the stored object", async () => {
+    const {
+      handler,
+      repository,
+      deleteArtifact,
+      getSession,
+      getParticipantByUserId,
+      deleteMediaObject,
+      broadcast,
+    } = createHandler();
+    getSession.mockReturnValue({ id: "session-row-1", session_name: "session-1" } as SessionRow);
+    getParticipantByUserId.mockReturnValue({ id: "participant-1" });
+    repository.getArtifactById.mockReturnValue({
+      id: "artifact-1",
+      type: "screenshot",
+      url: "sessions/session-1/media/artifact-1.png",
+      metadata: null,
+      created_at: 1,
+      updated_at: 1,
+    });
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "user-1", artifactId: "artifact-1" }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      status: "deleted",
+      artifactId: "artifact-1",
+    });
+    expect(deleteArtifact).toHaveBeenCalledWith("artifact-1");
+    expect(deleteMediaObject).toHaveBeenCalledWith("sessions/session-1/media/artifact-1.png");
+    expect(broadcast).toHaveBeenCalledWith({
+      type: "artifact_deleted",
+      artifactId: "artifact-1",
+    });
+  });
+
+  it("rejects media deletion by a non-participant", async () => {
+    const { handler, deleteArtifact, getParticipantByUserId, deleteMediaObject } = createHandler();
+    getParticipantByUserId.mockReturnValue(null);
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "outsider", artifactId: "artifact-1" }),
+      })
+    );
+
+    expect(response.status).toBe(403);
+    expect(deleteArtifact).not.toHaveBeenCalled();
+    expect(deleteMediaObject).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed media deletion requests", async () => {
+    const { handler, deleteArtifact, deleteMediaObject } = createHandler();
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "user-1", artifactId: "../artifact-1" }),
+      })
+    );
+
+    expect(response.status).toBe(400);
+    expect(deleteArtifact).not.toHaveBeenCalled();
+    expect(deleteMediaObject).not.toHaveBeenCalled();
+  });
+
+  it("does not allow system-managed artifacts to be deleted as media", async () => {
+    const {
+      handler,
+      repository,
+      deleteArtifact,
+      getSession,
+      getParticipantByUserId,
+      deleteMediaObject,
+    } = createHandler();
+    getSession.mockReturnValue({ id: "session-row-1" } as SessionRow);
+    getParticipantByUserId.mockReturnValue({ id: "participant-1" });
+    repository.getArtifactById.mockReturnValue({
+      id: "artifact-pr-1",
+      type: "pr",
+      url: "https://github.com/acme/repo/pull/1",
+      metadata: null,
+      created_at: 1,
+      updated_at: 1,
+    });
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "user-1", artifactId: "artifact-pr-1" }),
+      })
+    );
+
+    expect(response.status).toBe(404);
+    expect(deleteArtifact).not.toHaveBeenCalled();
+    expect(deleteMediaObject).not.toHaveBeenCalled();
+  });
+
+  it("completes deletion when object cleanup fails", async () => {
+    const {
+      handler,
+      repository,
+      deleteArtifact,
+      getSession,
+      getParticipantByUserId,
+      deleteMediaObject,
+      broadcast,
+      log,
+      scheduledPromises,
+    } = createHandler();
+    getSession.mockReturnValue({ id: "session-row-1" } as SessionRow);
+    getParticipantByUserId.mockReturnValue({ id: "participant-1" });
+    repository.getArtifactById.mockReturnValue({
+      id: "artifact-1",
+      type: "video",
+      url: "sessions/session-1/media/artifact-1.mp4",
+      metadata: null,
+      created_at: 1,
+      updated_at: 1,
+    });
+    deleteMediaObject.mockRejectedValue(new Error("R2 unavailable"));
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "user-1", artifactId: "artifact-1" }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(deleteArtifact).toHaveBeenCalledWith("artifact-1");
+    await Promise.all(scheduledPromises);
+    expect(log.error).toHaveBeenCalledWith(
+      "media.delete.object_cleanup_failed",
+      expect.objectContaining({ artifact_id: "artifact-1", error: expect.any(Error) })
+    );
+    expect(broadcast).toHaveBeenCalledWith({
+      type: "artifact_deleted",
+      artifactId: "artifact-1",
+    });
+  });
+
+  it("deletes invalid media metadata without touching an unsafe object key", async () => {
+    const {
+      handler,
+      repository,
+      deleteArtifact,
+      getSession,
+      getParticipantByUserId,
+      deleteMediaObject,
+      log,
+    } = createHandler();
+    getSession.mockReturnValue({ id: "session-row-1" } as SessionRow);
+    getParticipantByUserId.mockReturnValue({ id: "participant-1" });
+    repository.getArtifactById.mockReturnValue({
+      id: "artifact-1",
+      type: "screenshot",
+      url: "sessions/other-session/media/artifact-1.png",
+      metadata: null,
+      created_at: 1,
+      updated_at: 1,
+    });
+
+    const response = await handler.deleteMediaArtifact(
+      new Request("http://internal/internal/delete-media-artifact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: "user-1", artifactId: "artifact-1" }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(deleteArtifact).toHaveBeenCalledWith("artifact-1");
+    expect(deleteMediaObject).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(
+      "media.delete.invalid_object_key",
+      expect.objectContaining({ artifact_id: "artifact-1" })
+    );
   });
 
   it("rejects media artifacts when no prompt is active", async () => {

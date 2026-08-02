@@ -44,6 +44,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("sandbox_ready") }),
   z.object({ type: z.literal("sandbox_error"), error: z.string() }),
   z.object({ type: z.literal("artifact_created"), artifact: sessionArtifactSchema }),
+  z.object({ type: z.literal("artifact_deleted"), artifactId: z.string() }),
   // Existing artifact changed (e.g. PR lifecycle update). Consumers upsert by
   // artifact id; clients predating this message ignore it and resync on
   // reconnect via `subscribed.artifacts`.

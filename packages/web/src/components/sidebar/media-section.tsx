@@ -7,9 +7,15 @@ interface MediaSectionProps {
   sessionId: string;
   mediaArtifacts: Artifact[];
   onOpenMedia: (artifactId: string) => void;
+  onDeleteMedia: (artifactId: string) => Promise<boolean>;
 }
 
-export function MediaSection({ sessionId, mediaArtifacts, onOpenMedia }: MediaSectionProps) {
+export function MediaSection({
+  sessionId,
+  mediaArtifacts,
+  onOpenMedia,
+  onDeleteMedia,
+}: MediaSectionProps) {
   if (mediaArtifacts.length === 0) return null;
 
   return (
@@ -22,6 +28,7 @@ export function MediaSection({ sessionId, mediaArtifacts, onOpenMedia }: MediaSe
           artifactType={artifact.type}
           metadata={artifact.metadata}
           onOpen={onOpenMedia}
+          onDelete={onDeleteMedia}
           compact={true}
         />
       ))}

@@ -375,6 +375,40 @@ describe("sessionSocketReducer", () => {
       expect(state.artifacts.map((artifact) => artifact.id)).toEqual(["b", "a"]);
       expect(state.artifacts[1].updatedAt).toBe(9);
     });
+
+    it("removes a deleted artifact and its timeline event", () => {
+      const artifact = {
+        id: "artifact-1",
+        type: "screenshot" as const,
+        url: "sessions/session-1/media/artifact-1.png",
+        metadata: null,
+        createdAt: 1,
+      };
+      const state = reduce(
+        subscribedState({
+          artifacts: [artifact],
+          replay: {
+            events: [
+              {
+                type: "artifact",
+                artifactType: "screenshot",
+                artifactId: "artifact-1",
+                url: "sessions/session-1/media/artifact-1.png",
+                sandboxId: "sandbox-1",
+                timestamp: 1,
+              },
+              { type: "git_sync", status: "completed", sandboxId: "sandbox-1", timestamp: 2 },
+            ],
+            hasMore: false,
+            cursor: null,
+          },
+        }),
+        serverMessage({ type: "artifact_deleted", artifactId: "artifact-1" })
+      );
+
+      expect(state.artifacts).toEqual([]);
+      expect(state.events.map((event) => event.type)).toEqual(["git_sync"]);
+    });
   });
 
   describe("session_branch", () => {

@@ -36,6 +36,33 @@ function getHandler(method: string, path: string) {
 }
 
 describe("session runtime proxy routes", () => {
+  it("forwards authenticated media deletion to the session runtime", async () => {
+    const requests: Request[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      requests.push(request);
+      return Response.json({ status: "deleted", artifactId: "artifact-1" });
+    });
+    const { handler, match } = getHandler("DELETE", "/sessions/session-1/media/artifact-1");
+
+    const response = await handler(
+      new Request("https://test.local/sessions/session-1/media/artifact-1", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: "user-1" }),
+      }),
+      createEnv(fetch),
+      match,
+      createCtx()
+    );
+
+    expect(response.status).toBe(200);
+    expect(new URL(requests[0].url).pathname).toBe(SessionInternalPaths.deleteMediaArtifact);
+    await expect(requests[0].json()).resolves.toEqual({
+      artifactId: "artifact-1",
+      userId: "user-1",
+    });
+  });
+
   it("forwards event query strings through the session runtime dependency", async () => {
     const requests: Request[] = [];
     const fetch = vi.fn(async (request: Request) => {

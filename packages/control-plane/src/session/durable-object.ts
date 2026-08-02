@@ -25,6 +25,7 @@ import { createSandboxProviderFromEnv } from "../sandbox/provider-factory";
 import { createImageBuildLookup } from "../image-builds/lookup";
 import { resolveImageBuildProvider } from "../image-builds/provider-policy";
 import { createLogger, parseLogLevel } from "../logger";
+import { createMediaObjectStorage } from "../storage/object-storage";
 import type { Logger } from "../logger";
 import {
   SandboxLifecycleManager,
@@ -190,6 +191,7 @@ export class SessionDO extends DurableObject<Env> {
     stop: () => this.messagesHandler.stop(),
     sandboxEvent: (request) => this.sandboxHandler.sandboxEvent(request),
     createMediaArtifact: (request) => this.sandboxHandler.createMediaArtifact(request),
+    deleteMediaArtifact: (request) => this.sandboxHandler.deleteMediaArtifact(request),
     listParticipants: () => this.participantsHandler.listParticipants(),
     addParticipant: (request) => this.sandboxHandler.addParticipant(request),
     listEvents: (_request, url) => this.messagesHandler.listEvents(url),
@@ -416,6 +418,12 @@ export class SessionDO extends DurableObject<Env> {
         getSandbox: () => this.getSandbox(),
         isValidSandboxToken: (token, sandbox) => this.isValidSandboxToken(token, sandbox),
         getSession: () => this.getSession(),
+        getParticipantByUserId: (userId) => this.participantService.getByUserId(userId),
+        getPublicSessionId: (session) => this.getPublicSessionId(session),
+        deleteArtifact: (artifactId) =>
+          this.ctx.storage.transactionSync(() => this.repository.deleteArtifact(artifactId)),
+        deleteMediaObject: (objectKey) => createMediaObjectStorage(this.env).delete(objectKey),
+        waitUntil: (promise) => this.ctx.waitUntil(promise),
         refreshOpenAIToken: async (session) => {
           const service = new OpenAITokenRefreshService(
             this.env.DB!,

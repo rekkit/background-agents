@@ -1022,6 +1022,19 @@ describe("SessionRepository", () => {
     });
   });
 
+  describe("deleteArtifact", () => {
+    it("removes the artifact timeline event and artifact row", () => {
+      repo.deleteArtifact("art-1");
+
+      expect(mock.calls).toHaveLength(2);
+      expect(mock.calls[0].query).toContain("DELETE FROM events");
+      expect(mock.calls[0].query).toContain("json_extract(data, '$.artifactId') = ?");
+      expect(mock.calls[0].params).toEqual(["art-1"]);
+      expect(mock.calls[1].query).toContain("DELETE FROM artifacts WHERE id = ?");
+      expect(mock.calls[1].params).toEqual(["art-1"]);
+    });
+  });
+
   // === WS CLIENT MAPPING ===
 
   describe("upsertWsClientMapping", () => {

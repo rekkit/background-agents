@@ -18,6 +18,7 @@ export interface SessionInternalRouteHandlers {
   stop: SessionInternalRouteHandler;
   sandboxEvent: SessionInternalRouteHandler;
   createMediaArtifact: SessionInternalRouteHandler;
+  deleteMediaArtifact: SessionInternalRouteHandler;
   listParticipants: SessionInternalRouteHandler;
   addParticipant: SessionInternalRouteHandler;
   listEvents: SessionInternalRouteHandler;
@@ -57,6 +58,11 @@ export function createSessionInternalRoutes(
       method: "POST",
       path: SessionInternalPaths.createMediaArtifact,
       handler: handlers.createMediaArtifact,
+    },
+    {
+      method: "POST",
+      path: SessionInternalPaths.deleteMediaArtifact,
+      handler: handlers.deleteMediaArtifact,
     },
     {
       method: "GET",

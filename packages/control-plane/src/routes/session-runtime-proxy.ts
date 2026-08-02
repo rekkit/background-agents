@@ -64,6 +64,32 @@ async function handleAddParticipant(
   });
 }
 
+async function handleDeleteMediaArtifact(
+  request: Request,
+  _env: Env,
+  match: RegExpMatchArray,
+  ctx: SessionRouteContext
+): Promise<Response> {
+  const sessionId = getSessionId(match);
+  if (sessionId instanceof Response) return sessionId;
+  const artifactId = match.groups?.artifactId;
+  if (!artifactId || !/^[A-Za-z0-9-]+$/.test(artifactId)) {
+    return error("Valid artifact ID required");
+  }
+
+  const body = await parseJsonBody<unknown>(request);
+  if (body instanceof Response) return body;
+  if (!isObjectBody(body) || typeof body.userId !== "string" || !body.userId) {
+    return error("userId is required");
+  }
+
+  return ctx.sessionRuntime.fetch(sessionId, SessionInternalPaths.deleteMediaArtifact, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ artifactId, userId: body.userId }),
+  });
+}
+
 async function handleCreatePR(
   request: Request,
   _env: Env,
@@ -215,6 +241,11 @@ export const sessionRuntimeProxyRoutes: Route[] = [
     method: "GET",
     routePath: "/sessions/:id/artifacts",
     internalPath: SessionInternalPaths.artifacts,
+  }),
+  sessionRoute({
+    method: "DELETE",
+    pattern: parsePattern("/sessions/:id/media/:artifactId"),
+    handler: handleDeleteMediaArtifact,
   }),
   simpleProxyRoute({
     method: "GET",
